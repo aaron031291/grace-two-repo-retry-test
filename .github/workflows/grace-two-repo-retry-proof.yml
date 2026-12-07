@@ -1,0 +1,40 @@
+name: Grace two-repo retry proof
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  hosted-retry:
+    name: Hosted retry (${{ matrix.case }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        case: [fixed, broken]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run the portable proof with network isolated
+        working-directory: .github/grace-retry-proof
+        shell: bash
+        env:
+          PROOF_CASE: ${{ matrix.case }}
+        run: |
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(/usr/bin/python3 -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}")')" = 3.12
+          sudo /usr/bin/unshare --net -- /usr/bin/setpriv \
+            --reuid "$(id -u)" --regid "$(id -g)" --clear-groups --no-new-privs \
+            /usr/bin/env -i PATH=/usr/bin:/bin HOME="$RUNNER_TEMP" LC_ALL=C.UTF-8 \
+            /usr/bin/python3 -B -m tools.portable_retry_proof --case "$PROOF_CASE" \
+            | tee "$RUNNER_TEMP/portable-retry-proof.json"
+          {
+            printf 'GitHub-hosted run %s at %s\n\n' "$GITHUB_RUN_ID" "$GITHUB_SHA"
+            printf '```json\n'
+            cat "$RUNNER_TEMP/portable-retry-proof.json"
+            printf '\n```\n'
+          } >> "$GITHUB_STEP_SUMMARY"
